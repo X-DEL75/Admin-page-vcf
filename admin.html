@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SAINT VCF ADMIN PANEL</title>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+  <style>
+    body { margin:0; font-family:'Inter',sans-serif; background:#0b0f1a; color:#fff; padding:20px; }
+    h1 { text-align:center; margin-bottom:10px; }
+    .stats { display:flex; gap:20px; justify-content:center; margin-bottom:20px; }
+    .stats div { background: rgba(255,255,255,.1); padding:12px 20px; border-radius:10px; text-align:center; }
+    table { width:100%; border-collapse: collapse; margin-top:20px; }
+    th, td { padding:12px; border:1px solid rgba(255,255,255,.2); text-align:left; cursor:pointer; }
+    th { background: rgba(255,255,255,.1); }
+    input[type="text"] { width: 100%; padding:8px; margin-top:10px; border-radius:8px; border:none; background: rgba(255,255,255,.1); color:#fff; }
+    button { margin-top:20px; padding:12px 18px; border:none; border-radius:10px; background:#4facfe; cursor:pointer; font-weight:600; color:#fff; }
+    button:hover { opacity:.9; }
+  </style>
+</head>
+<body>
+  <h1>SAINT VCF ADMIN PANEL</h1>
+
+  <div class="stats">
+    <div>Total Contacts: <span id="total">0</span></div>
+    <div>New Today: <span id="today">0</span></div>
+    <div>Last Submission: <span id="last">N/A</span></div>
+  </div>
+
+  <input type="text" id="search" placeholder="Search contacts..." />
+
+  <button onclick="downloadVCF()">Download All Contacts VCF</button>
+  <button onclick="resetRuntime()">Reset Timer</button>
+  <button onclick="deleteAllContacts()">Delete All Contacts</button>
+
+  <table id="contactsTable">
+    <thead>
+      <tr>
+        <th onclick="sortTable(0)">First Name</th>
+        <th onclick="sortTable(1)">Last Name</th>
+        <th onclick="sortTable(2)">Phone</th>
+        <th onclick="sortTable(3)">Email</th>
+      </tr>
+    </thead>
+    <tbody></tbody>
+  </table>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
+    import { getFirestore, collection, onSnapshot, getDocs, doc, setDoc, addDoc, serverTimestamp, deleteDoc } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
+
+    // 🔥 Firebase config
+    const firebaseConfig = {
+      apiKey: "AIzaSyCCduS9oEoyB3YL9WvCYpFXdyEuC4DojGE",
+      authDomain: "pinkglaze-studios-a0946.firebaseapp.com",
+      projectId: "pinkglaze-studios-a0946",
+      storageBucket: "pinkglaze-studios-a0946.firebasestorage.app",
+      messagingSenderId: "727818526124",
+      appId: "1:727818526124:web:c8c8135afe04f941676e09"
+    };
+
+    // 🔹 Init Firebase
+    const app = initializeApp(firebaseConfig);
+    const db = getFirestore(app);
+    const tableBody = document.querySelector("#contactsTable tbody");
+    const searchInput = document.getElementById("search");
+    let contacts = [];
+
+    // 🔹 Simple login protection
+    const password = prompt("YOU HAVE BEEN BLESSED TO SEE THE ADMIN PANEL (INPUT PASSWORD OR GO BACK):");
+    if(password !== "saintisking")
+    {
+  alert("Wrong password!");
+  window.location.href = "https://saintvcf.vercel.app/"; // ✅ full URL
+}
+    // 🔹 Load contacts in real-time
+    onSnapshot(collection(db, 'contacts'), snapshot => {
+      contacts = [];
+      tableBody.innerHTML = "";
+      snapshot.forEach(docSnap => {
+        const c = docSnap.data();
+        c.id = docSnap.id;
+        contacts.push(c);
+      });
+      updateStats();
+      renderTable();
+    });
+
+    // 🔹 Render table
+    function renderTable() {
+      tableBody.innerHTML = "";
+      const filter = searchInput.value.toLowerCase();
+      contacts.filter(c => 
+        c.firstName.toLowerCase().includes(filter) ||
+        c.lastName.toLowerCase().includes(filter) ||
+        c.phone.includes(filter) ||
+        (c.email || '').toLowerCase().includes(filter)
+      ).forEach(c => {
+        const tr = document.createElement('tr');
+        tr.innerHTML = `<td>${c.firstName}</td><td>${c.lastName}</td><td>${c.phone}</td><td>${c.email || ''}</td>`;
+        tableBody.appendChild(tr);
+      });
+    }
+
+    searchInput.addEventListener("input", renderTable);
+
+    // 🔹 Stats
+    function updateStats() {
+      document.getElementById('total').innerText = contacts.length;
+      const today = new Date();
+      const newToday = contacts.filter(c => {
+        const t = c.timestamp?.toDate?.() || new Date();
+        return t.toDateString() === today.toDateString();
+      }).length;
+      document.getElementById('today').innerText = newToday;
+      document.getElementById('last').innerText = contacts.length ? contacts[contacts.length-1].firstName+" "+contacts[contacts.length-1].lastName : 'N/A';
+    }
+
+    // 🔹 Sort table by column
+    let sortAsc = true;
+    function sortTable(colIndex) {
+      contacts.sort((a,b) => {
+        const valA = Object.values(a)[colIndex].toString().toLowerCase();
+        const valB = Object.values(b)[colIndex].toString().toLowerCase();
+        return sortAsc ? valA.localeCompare(valB) : valB.localeCompare(valA);
+      });
+      sortAsc = !sortAsc;
+      renderTable();
+    }
+
+    // 🔹 Download all contacts VCF
+    async function downloadVCF() {
+      let vcf = '';
+      contacts.forEach(c => {
+        vcf += `BEGIN:VCARD\nVERSION:3.0\nFN:${c.firstName} ${c.lastName}\nTEL:${c.phone}\nEMAIL:${c.email || ''}\nEND:VCARD\n`;
+      });
+      const blob = new Blob([vcf], { type: 'text/vcard' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'all-contacts.vcf';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+    }
+
+    // 🔹 Reset runtime
+    async function resetRuntime() {
+      if (!confirm('Are you sure you want to reset the runtime?')) return;
+      const runtimeRef = doc(db, 'meta', 'runtime');
+      await setDoc(runtimeRef, { startedAt: serverTimestamp() });
+      alert('Runtime has been reset!');
+    }
+
+    // 🔹 Delete all contacts
+    async function deleteAllContacts() {
+      if(!confirm('Are you sure you want to delete ALL contacts?')) return;
+      for(const c of contacts){
+        await deleteDoc(doc(db,'contacts',c.id));
+      }
+      alert('All contacts deleted!');
+    }
+  </script>
+</body>
+</html>
